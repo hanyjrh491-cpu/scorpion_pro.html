@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>العقرب الهيكلي برو - للجوال</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+      touch-action: none;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #fff;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .hud-top {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .badge {
+      background: rgba(15, 15, 20, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(8px);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.85);
+    }
+    .controls {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(12, 12, 16, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(10px);
+      padding: 8px 12px;
+      border-radius: 18px;
+      z-index: 10;
+      max-width: 95vw;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #fff;
+      font-size: 12px;
+      padding: 7px 11px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: 0.2s;
+      white-space: nowrap;
+    }
+    .btn:active {
+      transform: scale(0.95);
+    }
+    .btn.active {
+      background: rgba(255, 255, 255, 0.22);
+      border-color: rgba(255, 255, 255, 0.5);
+    }
+    .dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    .dot.active {
+      transform: scale(1.18);
+      border-color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud-top">
+    <div class="badge">اسحب إصبعك للتحريك • نقرة مزدوجة للدغة</div>
+    <div class="badge" id="modeText">الوضع: تتبع اللمس</div>
+  </div>
+
+  <canvas id="c"></canvas>
+
+  <div class="controls">
+    <div class="dot active" data-color="#ffffff" style="background:#ffffff"></div>
+    <div class="dot" data-color="#00ff88" style="background:#00ff88"></div>
+    <div class="dot" data-color="#ffb703" style="background:#ffb703"></div>
+    <div class="dot" data-color="#ff3b5c" style="background:#ff3b5c"></div>
+    <div class="dot" data-color="#00d4ff" style="background:#00d4ff"></div>
+    <button class="btn" id="autoBtn">تجول تلقائي</button>
+    <button class="btn" id="strikeBtn">لدغة ⚡</button>
+    <button class="btn" id="sizeBtn">الحجم: عادي</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+
+    let w = canvas.width = window.innerWidth;
+    let h = canvas.height = window.innerHeight;
+    window.addEventListener('resize', () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    });
+
+    // الإعدادات
+    let themeColor = '#ffffff';
+    let autoMode = false;
+    let scale = 1.0;
+    let sizeIdx = 1;
+    const sizes = [
+      { label: 'صغير', val: 0.8 },
+      { label: 'عادي', val: 1.0 },
+      { label: 'كبير', val: 1.25 }
+    ];
+
+    const target = { x: w / 2, y: h / 2 };
+    let strikeTimer = 0;
+    const particles = [];
+    const ripples = [];
+
+    // دوال مساعدة
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const angleBetween = (x1, y1, x2, y2) => Math.atan2(y2 - y1, x2 - x1);
+    const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+    // إنشاء جسيمات وشرارة اللدغة
+    function triggerStrike(x = head.x, y = head.y) {
+      strikeTimer = 22;
+      if (navigator.vibrate) navigator.vibrate(45);
+      ripples.push({ x, y, r: 8, alpha: 0.9 });
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const sp = 2 + Math.random() * 5;
+        particles.push({
+          x, y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          life: 1
+        });
+      }
+    }
+
+    // اللمس والماوس
+    let lastTap = 0;
+    function setTarget(x, y) {
+      autoMode = false;
+      document.getElementById('autoBtn').classList.remove('active');
+      document.getElementById('modeText').textContent = 'الوضع: تتبع اللمس';
+      target.x = x;
+      target.y = y;
+    }
+
+    canvas.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      if (!t) return;
+      setTarget(t.clientX, t.clientY);
+      const now = Date.now();
+      if (now - lastTap < 280) triggerStrike(t.clientX, t.clientY);
+      lastTap = now;
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      const t = e.touches[0];
+      if (t) setTarget(t.clientX, t.clientY);
+    }, { passive: false });
+
+    canvas.addEventListener('mousemove', (e) => {
+      if (!autoMode) {
+        target.x = e.clientX;
+        target.y = e.clientY;
+      }
+    });
+    canvas.addEventListener('dblclick', (e) => triggerStrike(e.clientX, e.clientY));
+
+    // أزرار التحكم
+    document.querySelectorAll('.dot').forEach(dot => {
+      dot.addEventListener('click', () => {
+        document.querySelectorAll('.dot').forEach(d => d.classList.remove('active'));
+        dot.classList.add('active');
+        themeColor = dot.dataset.color;
+      });
+    });
+
+    document.getElementById('autoBtn').addEventListener('click', (e) => {
+      autoMode = !autoMode;
+      e.target.classList.toggle('active', autoMode);
+      document.getElementById('modeText').textContent = autoMode ? 'الوضع: تجول تلقائي' : 'الوضع: تتبع اللمس';
+    });
+
+    document.getElementById('strikeBtn').addEventListener('click', () => triggerStrike());
+
+    document.getElementById('sizeBtn').addEventListener('click', (e) => {
+      sizeIdx = (sizeIdx + 1) % sizes.length;
+      scale = sizes[sizeIdx].val;
+      e.target.textContent = `الحجم: ${sizes[sizeIdx].label}`;
+    });
+
+    // فقرات الجسم والذيل
+    const bodyCount = 9;
+    const tailCount = 11;
+    const totalSegs = bodyCount + tailCount;
+    const segs = [];
+    for (let i = 0; i < totalSegs; i++) {
+      segs.push({
+        x: w / 2 - i * 10,
+        y: h / 2,
+        angle: 0,
+        baseLen: i < bodyCount ? 11 : 10
+      });
+    }
+    const head = segs[0];
+
+    // الأرجل (4 أزواج)
+    const legs = [];
+    const legPairs = [2, 3, 4, 5];
+    for (const segIdx of legPairs) {
+      for (const side of [-1, 1]) {
+        legs.push({
+          segIdx,
+          side,
+          x: w / 2,
+          y: h / 2,
+          targetX: w / 2,
+          targetY: h / 2
+        });
+      }
+    }
+
+    // رسم عظمة متوهجة
+    function drawBone(x1, y1, x2, y2, width = 1.6, alpha = 0.95) {
+      ctx.save();
+      ctx.strokeStyle = themeColor;
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width * scale;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = themeColor;
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawJoint(x, y, r = 2.1, alpha = 1) {
+      ctx.save();
+      ctx.fillStyle = themeColor;
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = themeColor;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(x, y, r * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // IK للأرجل
+    function drawIKLeg(hx, hy, fx, fy, l1, l2, side) {
+      l1 *= scale;
+      l2 *= scale;
+      const d = Math.min(dist(hx, hy, fx, fy), l1 + l2 - 0.1);
+      const baseAngle = angleBetween(hx, hy, fx, fy);
+      const cosA = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
+      const bend = Math.acos(Math.max(-1, Math.min(1, cosA))) * side;
+      const kneeAngle = baseAngle + bend;
+      const kx = hx + Math.cos(kneeAngle) * l1;
+      const ky = hy + Math.sin(kneeAngle) * l1;
+
+      drawBone(hx, hy, kx, ky, 1.5, 0.9);
+      drawBone(kx, ky, fx, fy, 1.2, 0.8);
+      drawJoint(kx, ky, 1.8, 0.95);
+    }
+
+    let time = 0;
+    function updateAndDraw() {
+      time += 0.04;
+
+      // أثر حركي ناعم للخلفية
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(0, 0, w, h);
+
+      // وضع التجول التلقائي
+      if (autoMode) {
+        target.x = w / 2 + Math.cos(time * 0.65) * (w * 0.34);
+        target.y = h / 2 + Math.sin(time * 1.1) * (h * 0.26);
+      }
+
+      // حركة الرأس
+      const dx = target.x - head.x;
+      const dy = target.y - head.y;
+      const dToTarget = Math.hypot(dx, dy);
+      if (dToTarget > 4) {
+        const speed = Math.min(dToTarget * 0.13, strikeTimer > 0 ? 14 : 8.5);
+        const a = Math.atan2(dy, dx);
+        head.x += Math.cos(a) * speed;
+        head.y += Math.sin(a) * speed;
+        head.angle = a;
+      }
+
+      // تتبع الفقرات
+      for (let i = 1; i < totalSegs; i++) {
+        const prev = segs[i - 1];
+        const curr = segs[i];
+        const a = angleBetween(curr.x, curr.y, prev.x, prev.y);
+        curr.angle = a;
+        const len = curr.baseLen * scale;
+        curr.x = prev.x - Math.cos(a) * len;
+        curr.y = prev.y - Math.sin(a) * len;
+      }
+
+      // الأرجل
+      for (const leg of legs) {
+        const seg = segs[leg.segIdx];
+        const idealAngle = seg.angle + leg.side * (Math.PI / 2.2);
+        const reach = 38 * scale;
+        const ix = seg.x + Math.cos(idealAngle) * reach;
+        const iy = seg.y + Math.sin(idealAngle) * reach;
+
+        if (dist(leg.x, leg.y, ix, iy) > 34 * scale) {
+          leg.targetX = ix;
+          leg.targetY = iy;
+        }
+        leg.x = lerp(leg.x, leg.targetX, 0.24);
+        leg.y = lerp(leg.y, leg.targetY, 0.24);
+
+        const hipX = seg.x + Math.cos(seg.angle + leg.side * Math.PI / 2) * (8 * scale);
+        const hipY = seg.y + Math.sin(seg.angle + leg.side * Math.PI / 2) * (8 * scale);
+        drawIKLeg(hipX, hipY, leg.x, leg.y, 24, 24, leg.side * 0.8);
+      }
+
+      // الكماشات
+      const pinchBoost = strikeTimer > 0 ? 0.28 : 0;
+      for (const side of [-1, 1]) {
+        const a = head.angle + side * 0.55 + Math.sin(time * 2) * 0.08 * side;
+        const jx = head.x + Math.cos(a) * (26 * scale);
+        const jy = head.y + Math.sin(a) * (26 * scale);
+        drawBone(head.x, head.y, jx, jy, 2.2, 0.95);
+        drawJoint(jx, jy, 2.0, 1);
+
+        const clawBaseAngle = head.angle + side * 0.15;
+        const cx = jx + Math.cos(clawBaseAngle) * (20 * scale);
+        const cy = jy + Math.sin(clawBaseAngle) * (20 * scale);
+        drawBone(jx, jy, cx, cy, 2.0, 0.95);
+
+        const pinch = Math.max(0.08, 0.35 + Math.sin(time * 3) * 0.12 - pinchBoost);
+        drawBone(cx, cy, cx + Math.cos(clawBaseAngle - pinch) * (15 * scale), cy + Math.sin(clawBaseAngle - pinch) * (15 * scale), 1.6, 0.95);
+        drawBone(cx, cy, cx + Math.cos(clawBaseAngle + pinch) * (15 * scale), cy + Math.sin(clawBaseAngle + pinch) * (15 * scale), 1.6, 0.95);
+      }
+
+      // الجسم والأضلاع
+      for (let i = 0; i < bodyCount; i++) {
+        const s = segs[i];
+        const next = segs[i + 1];
+        drawBone(s.x, s.y, next.x, next.y, 2.4, 0.95);
+
+        const ribSize = (Math.sin((i / bodyCount) * Math.PI) * 14 + 4) * scale;
+        const px = Math.cos(s.angle + Math.PI / 2) * ribSize;
+        const py = Math.sin(s.angle + Math.PI / 2) * ribSize;
+        drawBone(s.x - px, s.y - py, s.x + px, s.y + py, 1.3, 0.72);
+      }
+
+      // الذيل
+      for (let i = bodyCount; i < totalSegs - 1; i++) {
+        const s = segs[i];
+        const next = segs[i + 1];
+        drawBone(s.x, s.y, next.x, next.y, 2.1, 0.95);
+        drawJoint(s.x, s.y, 2.2, 0.95);
+      }
+
+      // الإبرة السامة (تنحني للأمام عند اللدغة)
+      const tailEnd = segs[totalSegs - 1];
+      const stingerAngle = strikeTimer > 0
+        ? head.angle + Math.sin(time * 18) * 0.2
+        : tailEnd.angle + Math.PI;
+      const sx = tailEnd.x + Math.cos(stingerAngle) * (20 * scale);
+      const sy = tailEnd.y + Math.sin(stingerAngle) * (20 * scale);
+      drawBone(tailEnd.x, tailEnd.y, sx, sy, 2.2, 1);
+      drawJoint(sx, sy, strikeTimer > 0 ? 3.5 : 2.0, 1);
+
+      if (strikeTimer > 0) strikeTimer--;
+
+      // موجات الصدمة
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.r += 4;
+        r.alpha -= 0.035;
+        if (r.alpha <= 0) {
+          ripples.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.strokeStyle = themeColor;
+        ctx.globalAlpha = r.alpha;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // شرارات اللدغة
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life -= 0.04;
+        if (p.life <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.fillStyle = themeColor;
+        ctx.globalAlpha = p.life;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      requestAnimationFrame(updateAndDraw);
+    }
+
+    updateAndDraw();
+  </script>
+</body>
+</html>
